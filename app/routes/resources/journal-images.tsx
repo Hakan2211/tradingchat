@@ -14,15 +14,17 @@ async function streamToBuffer(stream: Readable): Promise<Buffer> {
 }
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
-  await requireUserId(request);
+  const userId = await requireUserId(request);
   const { imageId } = params;
 
   if (!imageId) {
     return new Response('Image ID is required', { status: 400 });
   }
 
-  const imageRecord = await prisma.tradeImage.findUnique({
-    where: { id: imageId },
+  // Owner only: a journal is private. Someone else's image answers 404, the
+  // same as one that does not exist, so ids cannot be probed.
+  const imageRecord = await prisma.tradeImage.findFirst({
+    where: { id: imageId, tradeEntry: { userId } },
     select: { objectKey: true },
   });
 
@@ -43,7 +45,9 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     status: 200,
     headers: {
       'Content-Type': 'image/webp', // We know we convert images to WebP
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      // private: a shared cache (CDN, proxy) must never hand one member's
+      // chart to another. Still immutable -- the object never changes.
+      'Cache-Control': 'private, max-age=31536000, immutable',
     },
   });
 }

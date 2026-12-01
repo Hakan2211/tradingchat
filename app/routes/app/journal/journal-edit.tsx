@@ -44,8 +44,11 @@ export async function action({ request, params }: ActionFunctionArgs) {
   const newImageFiles = formData.getAll('chartImage');
   const imagesToDelete = validatedData.imagesToDelete || [];
 
+  // Scoped to THIS trade (already verified as the member's own above). An
+  // unscoped `id IN (...)` let a member delete -- from the database AND from
+  // storage -- another member's chart images by submitting their ids.
   const imagesToDeleteFromR2 = await prisma.tradeImage.findMany({
-    where: { id: { in: imagesToDelete } },
+    where: { id: { in: imagesToDelete }, tradeEntryId: trade.id },
     select: { objectKey: true },
   });
 
@@ -75,7 +78,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
 
     if (imagesToDelete.length > 0) {
       await tx.tradeImage.deleteMany({
-        where: { id: { in: imagesToDelete } },
+        where: { id: { in: imagesToDelete }, tradeEntryId: trade.id },
       });
     }
 
