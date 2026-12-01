@@ -259,3 +259,40 @@ export async function getUserNewsWatches(
     catalysts: parseRuleList(row.catalysts),
   }));
 }
+
+export type LatestHeadline = {
+  headline: string;
+  url: string;
+  catalyst: NewsCatalyst;
+  publishedAt: string;
+};
+
+/**
+ * The newest feed story per ticker, within `days`. For the Scanner and Themes
+ * "Latest news" columns: one query, newest first, first hit per ticker wins.
+ */
+export async function getLatestHeadlines(
+  tickers: string[],
+  days = 14
+): Promise<Record<string, LatestHeadline>> {
+  const wanted = [...new Set(tickers.map((t) => t.toUpperCase()))];
+  if (!wanted.length) return {};
+  const rows = await prisma.newsTicker.findMany({
+    where: {
+      ticker: { in: wanted },
+      newsItem: { publishedAt: { gte: new Date(Date.now() - days * 86_400_000) } },
+    },
+    orderBy: { newsItem: { publishedAt: 'desc' } },
+    take: 400,
+    select: {
+      ticker: true,
+      newsItem: { select: { headline: true, url: true, catalyst: true, publishedAt: true } },
+    },
+  });
+  const out: Record<string, LatestHeadline> = {};
+  for (const row of rows) {
+    if (out[row.ticker]) continue;
+    out[row.ticker] = { ...row.newsItem, publishedAt: row.newsItem.publishedAt.toISOString() };
+  }
+  return out;
+}

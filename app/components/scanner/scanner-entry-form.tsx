@@ -230,7 +230,10 @@ export function ScannerEntryForm({
               <Textarea
                 id="priceLevels"
                 name="priceLevels"
-                placeholder="Support/resistance levels, entry/exit targets..."
+                // This shape is what the Scanner's level ladder can read
+                // (app/utils/scanner-levels.ts); free prose still works and
+                // is shown as written.
+                placeholder="Entry < 1.70 · Target 2.40 · Stop 1.45"
                 rows={2}
                 className="resize-none"
                 defaultValue={initialData?.priceLevels ?? ''}
