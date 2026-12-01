@@ -12,6 +12,7 @@ import { DEDUPE_WINDOW_MS, dedupeKeyFor } from './dedupe';
 import { sessionAwareInterval } from './schedule';
 import { scoreItem, type ScoreContext } from './score';
 import { toFeedItem } from '../news.server';
+import { marketCapFor } from './tickers';
 import type { NewsAdapter, NewsFeedItem, RawItem } from './types';
 
 /**
@@ -50,6 +51,12 @@ export type PreparedItem = RawItem & {
   duplicateOf?: string;
   score: number;
   scoreReasons: string[];
+  /**
+   * Market cap per ticker, resolved from the in-memory universe BEFORE the
+   * write transaction opens -- a cold universe load is a query of its own, and
+   * it must not run inside SQLite's single write transaction.
+   */
+  tickerCaps?: Record<string, number | null>;
 };
 
 /** Corroboration window: a pump wire plus a halt 30min apart is one event. */
@@ -278,7 +285,11 @@ export async function prepareCycle(
     }
 
     seenThisBatch.add(dedupeKey);
-    prepared.push({ ...scored, disposition: 'insert' });
+    const tickerCaps: Record<string, number | null> = {};
+    for (const ticker of scored.tickers ?? []) {
+      tickerCaps[ticker] = await marketCapFor(ticker);
+    }
+    prepared.push({ ...scored, disposition: 'insert', tickerCaps });
   }
 
   return { prepared, skippedOld };
@@ -318,7 +329,12 @@ async function persistCycle(
             haltReason: item.haltReason ?? null,
             raw: item.raw ? JSON.stringify(item.raw) : null,
             tickers: item.tickers?.length
-              ? { create: item.tickers.map((ticker) => ({ ticker })) }
+              ? {
+                  create: item.tickers.map((ticker) => ({
+                    ticker,
+                    marketCap: item.tickerCaps?.[ticker] ?? null,
+                  })),
+                }
               : undefined,
           },
         });
@@ -432,7 +448,7 @@ export async function runFeedCycle(
           where: { id: { in: touchedIds } },
           include: {
             feed: { select: { name: true, tier: true } },
-            tickers: { select: { ticker: true } },
+            tickers: { select: { ticker: true, marketCap: true } },
           },
         });
         options.broadcast(rows.map(toFeedItem));
@@ -549,7 +565,7 @@ export async function rescoreRecent(
         ? { tickers: { some: { ticker: { in: options.tickers } } } }
         : {}),
     },
-    include: { feed: true, tickers: { select: { ticker: true } } },
+    include: { feed: true, tickers: { select: { ticker: true, marketCap: true } } },
   });
 
   const changed: NewsFeedItem[] = [];

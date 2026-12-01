@@ -84,6 +84,12 @@ export type NewsFeedItem = {
   formType: string | null;
   haltReason: string | null;
   tickers: string[];
+  /**
+   * Market cap in USD per ticker, null when unknown. Drives the Small caps /
+   * Large caps split on the client (live items have to be sorted into the
+   * right tab without a round trip) and the size label beside each chip.
+   */
+  marketCaps: Record<string, number | null>;
 };
 
 /**

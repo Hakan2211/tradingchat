@@ -87,6 +87,23 @@ const FEEDS: FeedSeed[] = [
     note: '20 items, 6 with a ticker. Also carries non-English releases',
   },
   {
+    key: 'businesswire',
+    name: 'Business Wire',
+    kind: NewsSourceKind.WIRE,
+    tier: WireTier.MAJOR,
+    // The all-news feed. Business Wire had no row at all until 2026-12-01, and
+    // it is where a large share of US small-cap releases cross -- the gap
+    // members noticed against Nuntiobot. Measured 2026-12-01 03:00 ET: 29
+    // items, 6 with a resolvable ticker in the headline (21%, on par with PR
+    // Newswire). Most of the rest are large caps or private companies named
+    // without a symbol; the Small caps tab and withTickerOnly sort that out.
+    url: 'https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeGVtRWA==',
+    enabled: true,
+    pollIntervalSec: 20,
+    userAgent: BROWSER_USER_AGENT,
+    note: 'VERIFIED 2026-12-01: 200 application/rss+xml from the dev machine, 29 items, 6 with a ticker',
+  },
+  {
     key: 'newswire-com',
     name: 'Newswire.com',
     kind: NewsSourceKind.WIRE,

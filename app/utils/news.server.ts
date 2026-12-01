@@ -4,7 +4,8 @@ import { prisma } from '#/utils/db.server';
 import { isUserAuthorized } from '#/utils/permission.server';
 import type { NewsFeedItem } from '#/utils/news/types';
 import { parseRuleList, type NewsWatchRule } from '#/utils/news/watch';
-import type { NewsCatalyst } from '@prisma/client';
+import type { NewsCatalyst, Prisma } from '@prisma/client';
+import { SMALL_CAP_MAX, type CapSegment } from '#/utils/news/constants';
 
 /**
  * Access control and queries for the news feed.
@@ -73,7 +74,7 @@ export async function userHasNewsAccess(userId: string): Promise<boolean> {
 export const NEWS_PAGE_SIZE = 60;
 
 export type NewsFilters = {
-  /** Substring match on ticker. */
+  /** Substring match on ticker OR headline (the search box). */
   ticker?: string;
   catalysts?: NewsCatalyst[];
   feedKeys?: string[];
@@ -89,6 +90,12 @@ export type NewsFilters = {
    * you cannot trade what has no symbol.
    */
   withTickerOnly?: boolean;
+  /**
+   * Small caps / Large caps / All. An item belongs to a segment when ANY of
+   * its tickers does, so "SMALLCO partners with AAPL" shows under both -- the
+   * small cap is the trade there, and hiding it behind Apple would be wrong.
+   */
+  cap?: CapSegment;
 };
 
 export type NewsPage = {
@@ -109,7 +116,7 @@ export function toFeedItem(row: {
   formType: string | null;
   haltReason: string | null;
   feed: { name: string; tier: string | null };
-  tickers: { ticker: string }[];
+  tickers: { ticker: string; marketCap: number | null }[];
 }): NewsFeedItem {
   return {
     id: row.id,
@@ -125,6 +132,7 @@ export function toFeedItem(row: {
     formType: row.formType,
     haltReason: row.haltReason,
     tickers: row.tickers.map((t) => t.ticker),
+    marketCaps: Object.fromEntries(row.tickers.map((t) => [t.ticker, t.marketCap])),
   };
 }
 
@@ -132,15 +140,46 @@ export async function getNewsPage(
   filters: NewsFilters = {},
   cursor?: string | null
 ): Promise<NewsPage> {
-  const where = {
+  const tickerClauses: Prisma.NewsItemWhereInput[] = [];
+  if (filters.ticker) {
+    // "Search ticker or keyword": a symbol match OR a headline match. SQLite's
+    // LIKE is case-insensitive for ASCII, so "offering" finds "Offering".
+    tickerClauses.push({
+      OR: [
+        { tickers: { some: { ticker: { contains: filters.ticker.toUpperCase() } } } },
+        { headline: { contains: filters.ticker } },
+      ],
+    });
+  } else if (filters.withTickerOnly) {
+    tickerClauses.push({ tickers: { some: {} } });
+  }
+  // Small: any ticker with a known cap under the line, OR every ticker of
+  // unknown size. Large: any ticker at or over it. An unknown cap must not
+  // outvote a known one: ING files under ING ($87B) AND its OTC line INGVF
+  // (no cap), and that 6-K is not a small-cap story. An item with no ticker
+  // at all has no size and only shows under All. Mirrored by
+  // `itemInCapSegment` in app/utils/news/feed-filters.ts.
+  if (filters.cap === 'small') {
+    tickerClauses.push({
+      OR: [
+        { tickers: { some: { marketCap: { lt: SMALL_CAP_MAX } } } },
+        {
+          AND: [
+            { tickers: { some: {} } },
+            { tickers: { none: { marketCap: { not: null } } } },
+          ],
+        },
+      ],
+    });
+  } else if (filters.cap === 'large') {
+    tickerClauses.push({ tickers: { some: { marketCap: { gte: SMALL_CAP_MAX } } } });
+  }
+
+  const where: Prisma.NewsItemWhereInput = {
     ...(filters.minScore ? { score: { gte: filters.minScore } } : {}),
     ...(filters.catalysts?.length ? { catalyst: { in: filters.catalysts } } : {}),
     ...(filters.feedKeys?.length ? { feedKey: { in: filters.feedKeys } } : {}),
-    ...(filters.ticker
-      ? { tickers: { some: { ticker: { contains: filters.ticker.toUpperCase() } } } }
-      : filters.withTickerOnly
-      ? { tickers: { some: {} } }
-      : {}),
+    ...(tickerClauses.length ? { AND: tickerClauses } : {}),
   };
 
   const rows = await prisma.newsItem.findMany({
@@ -152,7 +191,7 @@ export async function getNewsPage(
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     include: {
       feed: { select: { name: true, tier: true } },
-      tickers: { select: { ticker: true } },
+      tickers: { select: { ticker: true, marketCap: true } },
     },
   });
 

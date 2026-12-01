@@ -12,6 +12,8 @@ import { prisma } from "app/utils/db.server";
 import { liveSessions } from "app/utils/live-session.server";
 import { startNewsIngestion } from "app/utils/news/ingest.server";
 import { startNewsRetention } from "app/utils/news/retention.server";
+import { startMarketCapRefresh } from "app/utils/news/market-cap.server";
+import { startNewsDesk } from "app/utils/news/desk.server";
 import { recordAlerts } from "app/utils/news/alerts.server";
 import { userHasNewsAccess } from "app/utils/news.server";
 import { RoomServiceClient } from "livekit-server-sdk";
@@ -211,11 +213,23 @@ if (process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY) {
 // the @@unique([feedKey, externalId]) constraint makes that safe rather than
 // corrupting, but it is still wasted requests against a rate-limited source).
 if (process.env.NEWS_INGEST_ENABLED === "true") {
+  // The News Desk: posts the few stories that matter into chat. Off unless
+  // NEWS_DESK_MODE=shadow|live; shadow only records what it WOULD post. See
+  // app/utils/news/desk.server.ts.
+  const considerForDesk = startNewsDesk(io);
+
   startNewsIngestion((items) => {
     // One event per item, keyed by id on the client. A halt that gains its
     // resumption time re-emits under the SAME id, so the client replaces the
     // row rather than showing the halt twice.
     for (const item of items) io.to("news").emit("news.item", item);
+
+    // Never allowed to throw into the poller: the desk is a bystander.
+    try {
+      considerForDesk(items);
+    } catch (error) {
+      console.warn("[news-desk] consider failed:", error);
+    }
 
     // Watch rules are matched HERE, not in the browser. A rule evaluated only
     // by an open tab cannot fire for the member who had no tab open at 07:15,
@@ -244,6 +258,11 @@ if (process.env.NEWS_INGEST_ENABLED === "true") {
   // single-instance. Configure with NEWS_RETENTION_DAYS (default 90, `off` to
   // disable). See app/utils/news/retention.server.ts.
   startNewsRetention();
+
+  // Daily market caps for the Small caps / Large caps split: 06:00 ET, plus
+  // once at boot when they are stale. One free screener request a day. See
+  // app/utils/news/market-cap.server.ts.
+  startMarketCapRefresh();
 }
 
 // Standard middleware

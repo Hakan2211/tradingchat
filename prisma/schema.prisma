@@ -463,6 +463,7 @@ model NewsItem {
   raw         String? // JSON of the source payload, for debugging
   tickers     NewsTicker[]
   alerts      NewsAlert[]
+  deskDecision NewsDeskDecision?
 
   @@unique([feedKey, externalId])
   @@index([publishedAt])
@@ -475,9 +476,15 @@ model NewsTicker {
   ticker     String
   newsItemId String
   newsItem   NewsItem @relation(fields: [newsItemId], references: [id], onDelete: Cascade)
+  // Market cap in USD, copied from SymbolUniverse when the row is written and
+  // re-stamped by the daily cap refresh. Denormalised so the Small caps /
+  // Large caps split is one indexed column on the join, not a 4,000-symbol IN.
+  // Null = unknown (OTC, units, warrants) -- the feed counts that as small.
+  marketCap  Float?
 
   @@unique([newsItemId, ticker])
   @@index([ticker])
+  @@index([marketCap])
 }
 
 // Per-user alert rules.
@@ -544,7 +551,58 @@ model SymbolUniverse {
   name      String
   exchange  String // NASDAQ, NYSE, AMEX, OTC
   cik       String?
+  // USD, from the daily Nasdaq screener refresh (app/utils/news/market-cap.server.ts).
+  marketCap      Float?
+  capUpdatedAt   DateTime?
   updatedAt DateTime @updatedAt
 
   @@index([cik])
+}
+
+// Response cache for the DilutionTracker API.
+//
+// The complimentary plan meters several endpoints by DISTINCT TICKERS PER
+// MONTH (float 100, rating 20, dilution instruments 10), and that budget is
+// shared by the whole community -- not per member. So every response is kept
+// here and served from the database first. A row is one endpoint for one
+// ticker; `status` is the HTTP status, so a 404 is remembered too and never
+// re-asked within its TTL.
+model DilutionTrackerCache {
+  key       String   @id // "float:CGIX", "profile:CGIX"
+  status    Int
+  body      String // JSON
+  fetchedAt DateTime @default(now())
+}
+
+// What the News Desk decided about one story: post it into chat, or not.
+//
+// Only stories that pass the desk's hard requirements get a row (resolved
+// ticker, tradeable catalyst, score, session, freshness) -- the rest are not
+// candidates and recording them would be thousands of rows of "no". In
+// SHADOW mode nothing is posted and `outcome` says what WOULD have happened,
+// which is the whole point: the log is how staff judge the desk's taste
+// before it is allowed to speak. See app/utils/news/desk.server.ts.
+model NewsDeskDecision {
+  id         String   @id @default(cuid())
+  newsItemId String   @unique
+  newsItem   NewsItem @relation(fields: [newsItemId], references: [id], onDelete: Cascade)
+  ticker     String
+  score      Int
+  // MAIN | FLASH; null when skipped.
+  tier       String?
+  // POSTED | WOULD_POST | SKIPPED
+  outcome    String
+  // Plain-English why, shown to staff: "moved +12.4% since headline".
+  reason     String
+  // shadow | live, at decision time.
+  mode       String
+  // Price reaction measured after the headline, percent. Null = no quote.
+  movePct    Float?
+  dayPct     Float?
+  // The chat message, when actually posted.
+  messageId  String?
+  decidedAt  DateTime @default(now())
+
+  @@index([decidedAt])
+  @@index([ticker, decidedAt])
 }

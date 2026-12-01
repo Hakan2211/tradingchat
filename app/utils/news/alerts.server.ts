@@ -219,7 +219,7 @@ export async function getUserAlerts(
       newsItem: {
         include: {
           feed: { select: { name: true, tier: true } },
-          tickers: { select: { ticker: true } },
+          tickers: { select: { ticker: true, marketCap: true } },
         },
       },
     },
@@ -243,6 +243,9 @@ export async function getUserAlerts(
       formType: row.newsItem.formType,
       haltReason: row.newsItem.haltReason,
       tickers: row.newsItem.tickers.map((ticker) => ticker.ticker),
+      marketCaps: Object.fromEntries(
+        row.newsItem.tickers.map((ticker) => [ticker.ticker, ticker.marketCap])
+      ),
     },
     watchId: row.watchId,
     watchLabel: row.watchLabel,

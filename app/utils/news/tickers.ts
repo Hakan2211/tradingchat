@@ -14,7 +14,7 @@ import { prisma } from '../db.server';
  */
 
 type Universe = {
-  byTicker: Map<string, { ticker: string; exchange: string }>;
+  byTicker: Map<string, { ticker: string; exchange: string; marketCap: number | null }>;
   byCik: Map<string, string[]>;
   loadedAt: number;
 };
@@ -35,12 +35,19 @@ export function normalizeTicker(raw: string): string {
 
 async function loadUniverse(): Promise<Universe> {
   const rows = await prisma.symbolUniverse.findMany({
-    select: { ticker: true, exchange: true, cik: true },
+    select: { ticker: true, exchange: true, cik: true, marketCap: true },
   });
-  const byTicker = new Map<string, { ticker: string; exchange: string }>();
+  const byTicker = new Map<
+    string,
+    { ticker: string; exchange: string; marketCap: number | null }
+  >();
   const byCik = new Map<string, string[]>();
   for (const row of rows) {
-    byTicker.set(row.ticker, { ticker: row.ticker, exchange: row.exchange });
+    byTicker.set(row.ticker, {
+      ticker: row.ticker,
+      exchange: row.exchange,
+      marketCap: row.marketCap,
+    });
     if (!row.cik) continue;
     // One CIK can list several symbols (share classes, preferreds), and all of
     // them are legitimately "the company that filed".
@@ -61,6 +68,17 @@ export async function getUniverse(): Promise<Universe> {
 /** Drop the cache so the next read reflects a fresh seed. Used by the seeder. */
 export function invalidateUniverseCache(): void {
   cache = null;
+}
+
+/**
+ * Market cap for a symbol, for stamping onto a NewsTicker row. Halt symbols
+ * like `GPUS-D` fall back to their base symbol's cap. Null when unknown.
+ */
+export async function marketCapFor(ticker: string): Promise<number | null> {
+  const universe = await getUniverse();
+  const exact = universe.byTicker.get(normalizeTicker(ticker));
+  if (exact) return exact.marketCap;
+  return universe.byTicker.get(baseSymbol(ticker))?.marketCap ?? null;
 }
 
 /** Every symbol the SEC associates with a filer CIK. Empty if unlisted. */

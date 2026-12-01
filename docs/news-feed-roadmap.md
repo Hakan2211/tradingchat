@@ -1297,6 +1297,105 @@ node-fetch got connection-reset.
 Bounded at one attempt. EDGAR produced 18 of 19 alerting items in the M2 sample
 and all eight wires combined produced one; this is the 5%.
 
+### 9f. Redesign, cap split, Business Wire, DilutionTracker (2026-12-01)
+
+**Shipped locally, not yet deployed.**
+
+- **`/news` redesign.** One toolbar instead of two rows of chips: a Small caps /
+  Large caps / All segment control (default Small), ticker search (`/` to
+  focus), Hot only, and popovers for Catalyst (with Dilution / Halts / Biotech /
+  Deals presets) and More (min score, sources, no-ticker items). Stories are
+  grouped under day headers, so rows show HH:MM only. Each ticker chip carries
+  its market cap. Hot rows get an amber edge. Live stories that arrive while
+  you are scrolled down wait behind an "N new stories" button instead of
+  pushing the list. Live pushes are now filtered against the current view;
+  before this, every pushed item appeared whatever the filters said. Keys:
+  `j`/`k`, `Enter` (open panel), `o` (open story), `Esc`.
+- **Ticker panel.** Click a row or chip. Shows company, cap tier, scanner/theme
+  membership, the ticker's recent feed stories, SEC filings, splits, the
+  DilutionTracker profile and notes, plus staff curate buttons. Docked beside
+  the feed at ≥1280px, a sheet below that.
+- **Cap split.** `SymbolUniverse.marketCap` comes from the Nasdaq screener's
+  download endpoint: one free request, ~7,400 listings, refreshed daily at
+  06:00 ET (and at boot when stale) behind `NEWS_INGEST_ENABLED`. It is
+  stamped onto `NewsTicker.marketCap` at insert and re-stamped on each
+  refresh. Rule: small = any ticker with a known cap < $2B, OR every ticker of
+  unknown cap. A known cap outvotes an unknown one, otherwise ING's 6-K
+  (ING $87B + OTC INGVF) landed in Small caps. `npm run news:caps` runs it by
+  hand.
+- **Business Wire** added (MAJOR tier). It had no row at all, which was the
+  biggest gap against Nuntiobot. On prod it needs the row created: run
+  `npm run db:seed:news`. Seeding does propagate *enabling*.
+- **DilutionTracker** (`app/utils/dilution-tracker.server.ts`,
+  `/resources/ticker-intel`). Needs `DILUTIONTRACKER_API_KEY`; without it the
+  panel says so and the DT sections are skipped. Free endpoints (profile,
+  splits, developments, SEC filings) load with the panel. Metered ones (float,
+  cash, rating) load only on a button press, because the complimentary plan's
+  monthly ticker allowance is shared by the whole community. Every answer is
+  cached in `DilutionTrackerCache`.
+
+**Open:**
+1. ~~Pin down DT response shapes~~ DONE 2026-12-01 with a real key: every
+   reader in `routes/resources/ticker-intel.tsx` is typed against live
+   responses. Units are MILLIONS. `sec-filings?ticker=` is correct. A symbol
+   outside DT coverage answers 400 `invalid-ticker` (CGIX did). The metered
+   snapshot (float, cash, rating, shares outstanding) shows on panel open
+   whenever all four are already cached, so a ticker someone paid for is free
+   for everyone after. The free `/v2/dilution/s1` list drives the
+   "S-1 offering in progress" card. The panel was restyled to the
+   ChatGPT-generated mocks; the slim scrollbars are the `scrollbar-slim`
+   utility in app.css.
+2. Check DilutionTracker's terms for displaying complimentary-plan data inside
+   a paid product (the same question that ruled out FMP in §0).
+3. ACCESS Newswire and Newsfile, the other two microcap-heavy wires, are still
+   without a feed URL (see 9e). Find them in a real browser's devtools.
+4. Wire ticker density is ~20% because tickers come only from exchange-tagged
+   prose. Resolving the issuer's company NAME against `SymbolUniverse.name`
+   would lift it a lot (e.g. "Nebius to participate…" → NBIS), but needs a
+   false-positive guard.
+
+### 9g. News Desk — posting the important stories into chat (2026-12-01)
+
+**Built, tested end-to-end on dev, ships in SHADOW mode.** Files:
+`app/utils/news/desk-rules.ts` (the rules, pure and client-safe),
+`desk.server.ts` (runtime), `quote.server.ts` (price reaction),
+`components/news/news-desk-dialog.tsx` (staff review, the "Desk" button on
+/news).
+
+The funnel, because no single score can be trusted to page a whole community:
+
+1. **Requirements:** a ticker; a tradeable catalyst (offering, shelf, R/S,
+   FDA, M&A, contract, uplisting, or a NEWS halt: T1/T2/T12/H-codes, never
+   LUDP); score 80+ (90+ for large caps); 04:00–20:00 ET; under 30 minutes
+   old. Promotional wires fail on score unless corroborated.
+2. **Is it moving?** Price change from the last trade BEFORE the headline to
+   now, from `api.nasdaq.com/api/quote/{SYM}/chart` (free, unofficial, today's
+   trades from 04:00 ET as epoch-ms points). Read 3 and 12 minutes after the
+   headline; a move decides at once, otherwise the last read decides. Moving =
+   5%+ (2% large caps), or 15%+ on the day. No quote = "cannot tell", never
+   "not moving".
+3. **Tier:** MAIN = score 90+ and moving, or a small-cap news halt. FLASH =
+   the rest that moved, or could not be priced. Limits: 4 Main and 8 Flash
+   posts an hour, one post per ticker per 30 minutes. Shadow decisions count
+   toward the limits, so the shadow log is exactly what live would have done.
+
+Env (all behind `NEWS_INGEST_ENABLED`):
+`NEWS_DESK_MODE=off|shadow|live` (default off), `NEWS_DESK_MAIN_ROOM`
+(room name, default `Main`), `NEWS_DESK_FLASH_ROOM` (unset = flash decisions
+are logged but never posted). Posts come from a "News Desk" user
+(`news-desk@system.invalid`, no password, created on first post) through the
+same `newMessage` / `notification` events a member's message uses.
+
+**Rollout:** set `NEWS_DESK_MODE=shadow` in prod and read the Desk view for a
+week. The question for each row: "would I have wanted this in Main?" Tune
+`DESK_RULES`, then go live. Create a `news-flash` room first if you want
+the flash tier posted.
+
+Known limits: price-check timers live in memory, so a restart drops the
+stories still waiting for their check (at most the last 12 minutes). The
+chart endpoint can lag for non-Nasdaq listings, so a NYSE/AMEX name may read
+as "no price reaction" when it did move — watch for that in the skipped pile.
+
 ---
 
 ## 10. Found while shipping this, NOT part of this feature

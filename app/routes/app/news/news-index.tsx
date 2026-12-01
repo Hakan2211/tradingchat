@@ -10,7 +10,7 @@ import {
   requireNewsAccess,
   type NewsFilters,
 } from '#/utils/news.server';
-import { DEFAULT_ALERT_THRESHOLD } from '#/utils/news/constants';
+import { DEFAULT_ALERT_THRESHOLD, parseCapSegment } from '#/utils/news/constants';
 import { countUnreadAlerts, getUserAlerts } from '#/utils/news/alerts.server';
 
 /**
@@ -24,12 +24,16 @@ import { countUnreadAlerts, getUserAlerts } from '#/utils/news/alerts.server';
 function filtersFrom(url: URL): NewsFilters {
   const minScoreRaw = Number(url.searchParams.get('minScore'));
   return {
-    ticker: url.searchParams.get('ticker')?.trim() || undefined,
+    // `q` is the search box (ticker or keyword); `ticker` kept for old links.
+    ticker: (url.searchParams.get('q') ?? url.searchParams.get('ticker'))?.trim() || undefined,
     catalysts: url.searchParams.getAll('catalyst') as NewsCatalyst[],
     feedKeys: url.searchParams.getAll('source'),
     minScore: Number.isFinite(minScoreRaw) && minScoreRaw > 0 ? minScoreRaw : undefined,
     // Default ON. `anyTicker=1` opts out.
     withTickerOnly: url.searchParams.get('anyTicker') !== '1',
+    // Small caps by default -- see DEFAULT_CAP_SEGMENT. Mirrored for live
+    // pushes by `readFeedFilters` in app/utils/news/feed-filters.ts.
+    cap: parseCapSegment(url.searchParams.get('cap')),
   };
 }
 

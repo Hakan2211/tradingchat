@@ -17,6 +17,8 @@
     "news:check": "tsx scripts/news-check-extraction.ts",
     "news:purge": "tsx prisma/purge-old-news.ts",
     "news:rescore": "tsx prisma/rescore-news.ts",
+    "news:caps": "tsx scripts/news-refresh-caps.ts",
+    "dt:probe": "tsx scripts/dt-probe.ts",
     "db:deploy": "prisma migrate deploy",
     "db:studio:prod": "npx prisma studio --port 5556 --hostname 0.0.0.0"
   },

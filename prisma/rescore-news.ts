@@ -52,7 +52,7 @@ async function main() {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: {
         feed: true,
-        tickers: { select: { ticker: true } },
+        tickers: { select: { ticker: true, marketCap: true } },
       },
     });
     if (rows.length === 0) break;

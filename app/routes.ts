@@ -35,6 +35,8 @@ export default [
     route('/scanner', 'routes/resources/scanner.tsx'),
     route('/news-watch', 'routes/resources/news-watch.tsx'),
     route('/news-alerts', 'routes/resources/news-alerts.tsx'),
+    route('/ticker-intel', 'routes/resources/ticker-intel.tsx'),
+    route('/news-desk', 'routes/resources/news-desk.tsx'),
     route('/themes', 'routes/resources/themes.tsx'),
     route('/live-session', 'routes/resources/live-session.tsx'),
     route('/live-token', 'routes/resources/live-token.tsx'),
